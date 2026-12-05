@@ -1,0 +1,281 @@
+#+TITLE: spec.el
+
+[[https://github.com/agzam/spec.el/actions/workflows/run-tests.yml][https://github.com/agzam/spec.el/actions/workflows/run-tests.yml/badge.svg]]
+
+#+begin_quote
+Data specifications for Emacs Lisp, with the names and behavior of Clojure's spec.
+#+end_quote
+
+* What
+
+A spec says what a value must be. spec checks values against specs, explains why a value fails, and conforms a value into its named parts. With [[https://github.com/agzam/test-check.el][test-check]], it also generates values from specs and tests functions against them.
+
+#+begin_src emacs-lisp
+(require 'spec)
+
+(s/def :num/big-even (s/and integerp cl-evenp (lambda (n) (< 1000 n))))
+
+(s/valid? :num/big-even 1002)
+;; => t
+(s/explain :num/big-even 1001)
+;; 1001 - failed: cl-evenp spec: :num/big-even
+#+end_src
+
+The API is that of spec2, [[https://github.com/clojure/spec-alpha2][clojure/spec-alpha2]], the second and still experimental version of clojure.spec. The names and the behavior are the same, so code written for spec2 reads the same here, and its wiki pages [[https://github.com/clojure/spec-alpha2/wiki/Differences-from-spec.alpha][Differences from spec.alpha]] and [[https://github.com/clojure/spec-alpha2/wiki/Schema-and-select][Schema and select]] apply.
+
+* Install
+
+spec needs Emacs 29.1 or later. =s/gen=, =s/exercise= and =stest/check= also need [[https://github.com/agzam/test-check.el][test-check]], which spec loads on first use; validation works without it. Neither package is on MELPA yet. With Emacs 30 or later:
+
+#+begin_src emacs-lisp
+(use-package test-check
+  :vc (:url "https://github.com/agzam/test-check.el"))
+
+(use-package spec
+  :vc (:url "https://github.com/agzam/spec.el"))
+#+end_src
+
+With Emacs 29, run =M-x package-vc-install= with each URL.
+
+* Use
+
+The names start with =spec-= and =spec-test-=. Shorthands give them Clojure's aliases; put this at the end of a file:
+
+#+begin_src emacs-lisp
+;; Local Variables:
+;; read-symbol-shorthands: (("s/" . "spec-") ("stest/" . "spec-test-") ("gen/" . "test-check-gen-") ("prop/" . "test-check-prop-") ("tc/" . "test-check-"))
+;; End:
+#+end_src
+
+=(require 'spec)= loads the specs; =(require 'spec-test)= adds =stest/check= and =stest/instrument=.
+
+** Specs
+
+A spec form is one of:
+- a predicate: a function symbol such as =integerp=, or a =lambda=
+- a quoted list of values, such as ='(:red :green)=
+- the name of a spec, a keyword registered with =s/def=
+- a spec op:
+  - =s/and=, =s/and-=, =s/or=, =s/nilable=, =s/int-in=
+  - collections: =s/tuple=, =s/coll-of=, =s/map-of=
+  - maps: =s/keys=, =s/schema=, =s/select=
+  - sequences: =s/cat=, =s/alt=, =s/*=, =s/+=, =s/?=, =s/nest=
+  - functions: =s/fspec=, and =s/fdef= to register one for a function
+
+=s/def= takes an optional docstring: =(s/def :num/even "Even integers." cl-evenp)=. A lambda in a spec form sees the local variables around it.
+
+** Validate, conform, explain
+
+=s/conform= returns the value with its parts tagged, or =:spec/invalid=; =s/unform= undoes the tagging:
+
+#+begin_src emacs-lisp
+(s/def :ex/name-or-id (s/or :name stringp :id integerp))
+
+(s/conform :ex/name-or-id "abc")
+;; => [:name "abc"]
+(s/unform :ex/name-or-id [:id 12])
+;; => 12
+(s/conform :ex/name-or-id :k)
+;; => :spec/invalid
+#+end_src
+
+=s/explain= prints why a value fails, =s/explain-str= returns that text, and =s/explain-data= returns the problems as data:
+
+#+begin_src emacs-lisp
+(s/explain-data :ex/name-or-id :k)
+;; => (:spec/problems ((:path [:name] :pred stringp :val :k :via [:ex/name-or-id] :in [])
+;;                     (:path [:id] :pred integerp :val :k :via [:ex/name-or-id] :in []))
+;;     :spec/spec :ex/name-or-id :spec/value :k)
+
+(s/explain (s/coll-of integerp) [1 "two" 3])
+;; "two" - failed: integerp in: [1]
+#+end_src
+
+=s/form= returns a spec as data, and =s/describe= returns it in short:
+
+#+begin_src emacs-lisp
+(s/form :num/big-even)
+;; => (spec-and integerp cl-evenp (lambda (n) (< 1000 n)))
+(s/describe :num/big-even)
+;; => (and integerp cl-evenp (lambda (n) (< 1000 n)))
+#+end_src
+
+** Maps
+
+A schema lists the keys a map may have, and the specs of their values. Maps are open, so other keys pass, unless the =:closed= setting names the schema:
+
+#+begin_src emacs-lisp
+(s/def :user/id integerp)
+(s/def :user/name stringp)
+(s/def :user/zip integerp)
+(s/def :user/addr (s/schema [:user/zip]))
+(s/def :user/user (s/schema [:user/id :user/name :user/addr]))
+
+(s/valid? :user/user '(:user/id 1 :user/extra t))
+;; => t
+(s/explain :user/user '(:user/id 1 :user/extra t) '(:closed (:user/user)))
+;; (:user/id 1 :user/extra t) - failed: (cl-subsetp (map-keys %) '(:user/id :user/name :user/addr)) spec: :user/user
+#+end_src
+
+A selection says which keys of a schema a map needs, and which keys its nested maps need:
+
+#+begin_src emacs-lisp
+(s/def :user/movie-times-user
+  (s/select :user/user [:user/id :user/addr (:user/addr [:user/zip])]))
+
+(s/explain :user/movie-times-user '(:user/id 10 :user/addr nil))
+;; nil - failed: (lambda (m) (map-contains-key m :user/zip)) in: [:user/addr] at: [:user/addr] spec: :user/movie-times-user
+#+end_src
+
+=s/keys= works as well, with =:req=, =:opt=, =:req-un= and =:opt-un=. A schema written as a plist, =(s/schema (:id integerp :name stringp))=, specs unqualified keys.
+
+** Sequences
+
+Regex ops match the elements of a list or a vector. Regex ops inside one another match one flat sequence; =s/nest= matches a nested list or vector instead:
+
+#+begin_src emacs-lisp
+(s/def :cook/ingredient (s/cat :quantity numberp :unit keywordp))
+
+(s/conform :cook/ingredient [2 :teaspoon])
+;; => (:quantity 2 :unit :teaspoon)
+(s/explain :cook/ingredient [11 "peaches"])
+;; "peaches" - failed: keywordp in: [1] at: [:unit] spec: :cook/ingredient
+
+(s/def :cook/opts (s/* (s/cat :prop stringp :val (s/alt :s stringp :b booleanp))))
+(s/conform :cook/opts '("-server" "foo" "-verbose" t))
+;; => [(:prop "-server" :val [:s "foo"]) (:prop "-verbose" :val [:b t])]
+
+(s/conform (s/cat :name stringp :scores (s/nest (s/* integerp))) '("Ann" [9 7]))
+;; => (:name "Ann" :scores [9 7])
+#+end_src
+
+** Generators
+
+=s/gen= returns a test-check generator, and =s/exercise= pairs generated values with their conformed forms:
+
+#+begin_src emacs-lisp
+(gen/generate (s/gen :num/big-even) 30 1)
+;; => 214486
+(gen/generate (s/gen :user/user) 10 3)
+;; => (:user/addr (:user/zip 0))
+(s/exercise :ex/name-or-id 3)
+;; => (["" [:name ""]] [1 [:id 1]] [1 [:id 1]])
+#+end_src
+
+Properties draw values from specs:
+
+#+begin_src emacs-lisp
+(tc/defspec big-even-is-even 100
+  (prop/for-all [n (s/gen :num/big-even)]
+    (cl-evenp n)))
+#+end_src
+
+A generator keeps the values its spec accepts. When the spec rejects every value it tries, the error names the spec and the predicate that rejected them:
+
+#+begin_src emacs-lisp
+(s/def :num/answer (s/and integerp (lambda (n) (= n 42))))
+
+(gen/generate (s/gen :num/answer))
+;; error: Couldn't satisfy such-that predicate after 100 tries.  :num/answer: (lambda (n) (= n 42))
+;; rejected 100 of 100 samples; spec-int-in bounds integers, spec-with-gen gives a spec its own generator
+(gen/generate (s/gen (s/with-gen :num/answer (lambda () (gen/return 42)))))
+;; => 42
+#+end_src
+
+The overrides argument of =s/gen= and =s/exercise= maps spec names and paths to functions that return generators, as in spec2:
+
+#+begin_src emacs-lisp
+(gen/generate (s/gen :user/user (list :user/zip (lambda () (gen/return 90210)))) 10 3)
+;; => (:user/addr (:user/zip 90210))
+#+end_src
+
+** Functions
+
+=s/fdef= registers a spec for a function: its arguments, its return value, and the relation between them:
+
+#+begin_src emacs-lisp
+(defun my-half (n) (/ n 2))
+
+(s/fdef my-half
+  :args (s/cat :n natnump)
+  :ret natnump
+  :fn (lambda (%) (<= (plist-get % :ret) (map-nested-elt % '(:args :n)))))
+#+end_src
+
+=C-h f my-half= then shows the spec, and =stest/check= calls the function with 1000 generated argument lists:
+
+#+begin_src emacs-lisp
+(plist-get (car (stest/check 'my-half)) :spec-test-check/ret)
+;; => (:num-tests 1000 :pass? t :result t :seed 1796437248259 :time-elapsed-ms 94)
+#+end_src
+
+A failure shrinks to the smallest arguments that still fail:
+
+#+begin_src emacs-lisp
+(defun my-bad (n) (if (< 10 n) "big" n))
+(s/fdef my-bad :args (s/cat :n integerp) :ret integerp)
+
+(let ((result (car (stest/check 'my-bad))))
+  (list (plist-get (plist-get (plist-get result :spec-test-check/ret) :shrunk) :smallest)
+        (plist-get result :failure)))
+;; => ([(11)]
+;;     (spec-test-check-failed
+;;      (:spec/problems ((:path [:ret] :pred integerp :val "big" :via [] :in []))
+;;       :spec/value "big" :spec-test/args (11) :spec-test/val "big" :spec/failure :check-failed)))
+#+end_src
+
+=stest/instrument= makes calls check their arguments, and =stest/unstrument= undoes it:
+
+#+begin_src emacs-lisp
+(stest/instrument 'my-half)
+;; => (my-half)
+(my-half "x")
+;; error: (spec-test-instrument-failed my-half
+;;         (:spec/problems ((:path [:n] :pred natnump :val "x" :via [] :in [0]))
+;;          :spec/value ("x") :spec/fn my-half :spec/args ("x") :spec/failure :instrument))
+#+end_src
+
+With =spec-test-orchestra= non-nil, instrumented calls check =:ret= and =:fn= too, as [[https://github.com/jeaye/orchestra][orchestra]] does for Clojure.
+
+=s/fspec= checks that a value is a function whose arity takes the argument counts of =:args=. Set =spec-fspec-iterations= to 21 to also call it with generated arguments, as spec2 does.
+
+=M-x spec-describe= shows a spec's docstring, form and a few generated values.
+
+** Elisp is not Clojure
+
+Values have Elisp types:
+
+| spec2                                | spec                                                           |
+|--------------------------------------+----------------------------------------------------------------|
+| =int?=, =string?=, =keyword?=        | =integerp=, =stringp=, =keywordp=                              |
+| =#(> % 1)=, =(fn [x] ...)=           | =(lambda (%) (> % 1))=, =(lambda (x) ...)=                     |
+| set =#{:red :green}=                 | quoted list ='(:red :green)=                                   |
+| map ={:a 1}=                         | plist ='(:a 1)=; alists and hash tables pass too               |
+| map from an =s/map-of= generator     | hash table with =equal= test                                   |
+| =s/cat= conforms to ={:a 1}=         | plist =(:a 1)=                                                 |
+| =s/or= and =s/alt= return =[:tag v]= | vector =[:tag v]=                                              |
+| =::s/invalid=, =::s/problems=        | =:spec/invalid=, =:spec/problems=                              |
+| settings ={:closed #{::user}}=       | plist ='(:closed (:my/user))=                                  |
+| selection ={::addr [::zip]}=         | plist =(:my/addr [:my/zip])=                                   |
+| =::stc/opts=, =::stc/ret=            | =:spec-test-check/opts=, =:spec-test-check/ret=                |
+| ex-info from instrument and check    | errors =spec-test-instrument-failed=, =spec-test-check-failed= |
+
+nil is the empty list and the empty map. =s/coll-of=, =s/map-of=, =s/keys=, =s/schema= and =s/select= accept it unless a required key, =:min-count= or =:kind= rules it out.
+
+spec differs from spec2 on purpose here:
+- the =:in= of an =s/coll-of= problem holds the element's index; spec2 holds the element itself
+- a named element of a regex op appears once in =:via=; spec2 lists it twice
+- a closed schema written as a plist allows its own unqualified keys; spec2 allows none
+- =(s/* (s/? x))= and =(s/* (s/* x))= match; spec2 overflows the stack on them
+
+* Development
+
+#+begin_src sh
+make test           # the ERT suite
+make lint           # package-lint and checkdoc
+make check-compile  # byte-compile with warnings as errors
+make melpazoid      # the checks a MELPA reviewer runs
+make sandbox        # emacs -Q with spec loaded and the shorthands on in *scratch*
+#+end_src
+
+=make deps= installs test-check from its repository into =.elpa/=; every target sandboxes =user-emacs-directory= in =.sandbox/=.

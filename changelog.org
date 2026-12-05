@@ -1,0 +1,15 @@
+#+TITLE: spec.el changelog
+#+AUTHOR: Ag Ibragimov
+
+Changes to the project, following Keep a Changelog conventions.
+
+* [Unreleased]
+
+* [0.1.0] - 2026-12-04
+
+** Added
+- the spec ops of Clojure's spec2: =spec-and=, =spec-and-=, =spec-or=, =spec-nilable=, =spec-int-in=, =spec-tuple=, =spec-coll-of=, =spec-map-of=, =spec-keys=, =spec-schema=, =spec-select=, the regex ops =spec-cat=, =spec-alt=, =spec-*=, =spec-+=, =spec-?= and =spec-nest=, and =spec-fspec=
+- =spec-def= with an optional docstring, =spec-register=, =spec-valid?=, =spec-conform=, =spec-unform=, =spec-explain=, =spec-explain-str=, =spec-explain-data=, =spec-form= and =spec-describe=; the =:closed= setting checks schemas closed
+- =spec-gen=, =spec-exercise= and =spec-with-gen= through the test-check package, loaded on first use; a generator that rejects too many values names the spec and the predicate that rejected them
+- =spec-fdef=, with the spec shown by =C-h f=; =spec-test-check=, =spec-test-instrument= and =spec-test-unstrument=, and =spec-test-orchestra= to check =:ret= and =:fn= on instrumented calls
+- =M-x spec-describe= shows a spec's docstring, form and generated samples
