@@ -14,7 +14,7 @@
 (s/def :gt/i integerp)
 (s/def :gt/s stringp)
 (s/def :gt/big-even (s/and integerp cl-evenp (lambda (n) (< 1000 n))))
-(s/def :gt/never (s/and integerp (lambda (%) (= % 12345))))
+(s/def :gt/never (s/and integerp (lambda (%) (= % 0.5))))
 (s/def :gt/user (s/schema [:gt/i :gt/s]))
 (s/def :gt/addr (s/schema [:gt/s :gt/i]))
 (s/def :gt/person (s/schema [:gt/i :gt/addr]))
@@ -43,7 +43,7 @@
                       (s/select :gt/person [:gt/i (:gt/addr [*])]) (s/schema (:id natnump))
                       (s/cat :a integerp :b (s/? stringp) :c (s/* keywordp) :d (s/+ booleanp))
                       (s/alt :i integerp :s stringp) (s/cat :a integerp :n (s/nest (s/* integerp)))))
-    (dolist (x (gen/sample (s/gen spec) 30))
+    (dolist (x (spec-gen-tests--values spec 30))
       (should (s/valid? spec x)))))
 
 (ert-deftest spec-gen-shapes ()
@@ -139,11 +139,11 @@
   (should (equal '(error "Unable to resolve spec: :gt/none") (should-error (s/gen (s/keys :req [:gt/none]))))))
 
 (ert-deftest spec-such-that-error-names-the-spec ()
-  (let ((rx "\\`Couldn't satisfy such-that predicate after 100 tries\\.  %s: (= %% 12345) rejected [0-9]+ of 100 samples; spec-int-in bounds integers, spec-with-gen gives a spec its own generator\\'"))
+  (let ((rx "\\`Couldn't satisfy such-that predicate after 100 tries\\.  %s: (= %% 0\\.5) rejected 100 of 100 samples; spec-int-in bounds integers, spec-with-gen gives a spec its own generator\\'"))
     (should (string-match-p (format rx ":gt/never")
                             (cadr (should-error (gen/sample (s/gen :gt/never) 2)))))
-    (should (string-match-p (format rx (regexp-quote "(and integerp (= % 12345))"))
-                            (cadr (should-error (gen/sample (s/gen (s/and integerp (lambda (%) (= % 12345)))) 2)))))
+    (should (string-match-p (format rx (regexp-quote "(and integerp (= % 0.5))"))
+                            (cadr (should-error (gen/sample (s/gen (s/and integerp (lambda (%) (= % 0.5)))) 2)))))
     (should (string-match-p (format rx ":gt/never")
                             (cadr (should-error (gen/sample (s/gen (s/keys :req [:gt/never])) 2)))))))
 

@@ -96,9 +96,11 @@
                    (spec-fn-tests--problems
                     (s/fspec :args (s/cat :x integerp) :ret integerp :fn (lambda (%) (< (plist-get % :ret) 0)))
                     #'1+)))
-    (should (equal '((:path [] :reason "Boom 6" :pred (apply fn) :val (6) :via [] :in []))
-                   (spec-fn-tests--problems (s/fspec :args (s/cat :n integerp) :ret integerp)
-                                            #'spec-fn-tests--boom)))))
+    ;; 200 calls: 21 calls sometimes draw no argument above 5.
+    (let ((spec-fspec-iterations 200))
+      (should (equal '((:path [] :reason "Boom 6" :pred (apply fn) :val (6) :via [] :in []))
+                     (spec-fn-tests--problems (s/fspec :args (s/cat :n integerp) :ret integerp)
+                                              #'spec-fn-tests--boom))))))
 
 ;;;; check
 
