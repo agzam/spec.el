@@ -296,6 +296,32 @@
   (should-not (s/map? [:a 1]))
   (should-not (s/map? "ab")))
 
+;;;; ERT and buttercup
+
+(s/def :spec-tests/closed (s/schema (:y integerp)))
+
+(ert-deftest spec-valid-explains-a-failed-should ()
+  (should (equal '("1001 - failed: cl-evenp spec: :spec-tests/big-even")
+                 (plist-get (cdr (cadr (should-error (should (s/valid? :spec-tests/big-even 1001))
+                                                     :type 'ert-test-failed)))
+                            :explanation)))
+  (should (equal '("(:x 1) - failed: (cl-subsetp (map-keys %) '(:y)) spec: :spec-tests/closed")
+                 (spec--explain-lines :spec-tests/closed '(:x 1) '(:closed (:spec-tests/closed)))))
+  (should-not (spec--explain-lines :spec-tests/big-even 1002)))
+
+(ert-deftest spec-conform-to-matcher ()
+  (let ((matcher (get :to-conform-to 'buttercup-matcher)))
+    (should (equal '(t . "Expected 1002 not to conform to :spec-tests/big-even")
+                   (funcall matcher (lambda () 1002) (lambda () :spec-tests/big-even))))
+    (should (equal '(nil . "Expected 1001 to conform to :spec-tests/big-even:
+1001 - failed: cl-evenp spec: :spec-tests/big-even")
+                   (funcall matcher (lambda () 1001) (lambda () :spec-tests/big-even))))
+    (should (equal '(nil . "Expected [1 \"a\"] to conform to (coll-of integerp):
+\"a\" - failed: integerp in: [1]")
+                   (funcall matcher (lambda () [1 "a"]) (lambda () (s/coll-of integerp)))))
+    (should (car (funcall matcher (lambda () '(:y 1)) (lambda () :spec-tests/closed)
+                          (lambda () '(:closed (:spec-tests/closed))))))))
+
 (provide 'spec-tests)
 
 ;; Local Variables:

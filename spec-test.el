@@ -15,6 +15,7 @@
 ;;
 ;;; Code:
 
+(require 'ert)
 (require 'map)
 (require 'seq)
 (require 'subr-x)
@@ -119,6 +120,56 @@ in `spec-gen'; :spec-test-check/opts, a plist of :num-tests (1000), :seed,
               (when-let* ((fspec (spec-test--fspec sym)))
                 (spec-test--check-1 sym fspec opts)))
             (spec-test--syms sym-or-syms)))
+
+;;;; checking in tests
+
+(defun spec-test--problem-lines (failure)
+  "Return the explanation lines of FAILURE, a `spec-test-check-failed' condition.
+Return nil for other conditions and for failures without problems."
+  (when-let* (((eq (car-safe failure) 'spec-test-check-failed))
+              (problems (plist-get (cadr failure) :spec/problems)))
+    (split-string (with-output-to-string
+                    (spec-explain-printer (list :spec/problems problems)))
+                  "\n" t)))
+
+(defun spec-test--report (result)
+  "Return (DATA . TEXT), the report of RESULT, a failed `spec-test-check' result."
+  (let* ((sym (plist-get result :sym))
+         (failure (plist-get result :failure))
+         (ret (plist-get result :spec-test-check/ret))
+         (problems (spec-test--problem-lines failure))
+         (explanation (if problems (string-join problems "\n") (error-message-string failure))))
+    (if (null ret)
+        (cons (list :checking sym :result failure) (format "%s: %s" sym explanation))
+      (let ((args (aref (plist-get (plist-get ret :shrunk) :smallest) 0))
+            (seed (plist-get ret :seed)))
+        (cons (append (list :checking sym :smallest args :seed seed)
+                      (if problems (list :problems problems) (list :result failure)))
+              (format "%s failed its spec after %d tests, seed %d\nsmallest arguments: %s\n%s"
+                      sym (plist-get ret :num-tests) seed (spec--print-str args) explanation))))))
+
+(defun spec-test--fail (data text)
+  "Fail the running ERT test with DATA, or the buttercup spec with TEXT.
+Outside both, signal `spec-test-check-failed' with DATA."
+  (cond ((ert-running-test) (ert-fail data))
+        ((get 'buttercup-failed 'error-conditions) (signal 'buttercup-failed text))
+        (t (signal 'spec-test-check-failed (list data)))))
+
+(defun spec-test-checking (&optional sym-or-syms opts)
+  "Run `spec-test-check' on SYM-OR-SYMS and fail the running test on a failure.
+Works in ERT tests and buttercup specs; a function without an fdef fails
+too.  OPTS as in `spec-test-check'.  Return the results."
+  (let* ((syms (spec-test--syms sym-or-syms))
+         (missing (seq-remove #'spec-test--fspec syms)))
+    (when (or missing (null syms))
+      (spec-test--fail (list :checking sym-or-syms :no-fdef missing)
+                       (format "No fdef for %s"
+                               (if missing (mapconcat #'symbol-name missing ", ") "any function"))))
+    (let ((results (spec-test-check syms opts)))
+      (when-let* ((failed (seq-find (lambda (r) (plist-get r :failure)) results)))
+        (pcase-let ((`(,data . ,text) (spec-test--report failed)))
+          (spec-test--fail data text)))
+      results)))
 
 ;;;; instrument
 

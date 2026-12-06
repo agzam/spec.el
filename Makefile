@@ -7,6 +7,7 @@ TEST_CHECK_URL = https://github.com/agzam/test-check.el
 
 SRCS = spec.el spec-core.el spec-ops.el spec-keys.el spec-regex.el spec-fn.el spec-test.el
 TESTS = $(wildcard test/*-tests.el)
+BUTTERCUP_TESTS = test/spec-buttercup.el
 SHORTHANDS = '((\"s/\" . \"spec-\") (\"stest/\" . \"spec-test-\") (\"gen/\" . \"test-check-gen-\") (\"prop/\" . \"test-check-prop-\") (\"tc/\" . \"test-check-\"))
 
 EMACS_BATCH = emacs -Q --batch --init-directory $(SANDBOX) \
@@ -26,9 +27,9 @@ EMACS_SANDBOX = emacs -Q --init-directory $(SANDBOX) \
 
 help:
 	@echo "Available commands:"
-	@echo "  make deps              Install dependencies (package-lint, pkg-info, test-check)"
+	@echo "  make deps              Install dependencies (package-lint, pkg-info, buttercup, test-check)"
 	@echo "  make sandbox           Launch emacs -Q with spec loaded and the shorthands on in *scratch*"
-	@echo "  make test              Run the ERT suite"
+	@echo "  make test              Run the ERT suite, then the buttercup specs"
 	@echo "  make lint              package-lint and checkdoc the package files"
 	@echo "  make compile           Byte-compile the package"
 	@echo "  make check-autoloads   Generate and load autoloads"
@@ -47,6 +48,7 @@ $(ELPA_DIR): | $(SANDBOX)
 	--eval "(package-refresh-contents)" \
 	--eval "(package-install 'package-lint)" \
 	--eval "(package-install 'pkg-info)" \
+	--eval "(package-install 'buttercup)" \
 	--eval "(package-vc-install \"$(TEST_CHECK_URL)\")"
 
 deps: $(ELPA_DIR)
@@ -62,6 +64,9 @@ test: $(ELPA_DIR)
 	$(EMACS_BATCH) --directory . --directory test \
 	$(foreach t,$(TESTS),-l $(t)) \
 	-f ert-run-tests-batch-and-exit
+	$(EMACS_BATCH) --directory . --directory test \
+	$(foreach t,$(BUTTERCUP_TESTS),-l $(t)) \
+	-f buttercup-run
 
 lint: $(ELPA_DIR)
 	$(EMACS_BATCH) --directory . \
@@ -90,7 +95,7 @@ check-compile: check-autoloads $(ELPA_DIR)
 	@rm -f *.elc test/*.elc
 	$(EMACS_BATCH) --directory . --directory test \
 	--eval "(setq byte-compile-error-on-warn t)" \
-	-f batch-byte-compile $(SRCS) $(TESTS); \
+	-f batch-byte-compile $(SRCS) $(TESTS) $(BUTTERCUP_TESTS); \
 	status=$$?; rm -f *.elc test/*.elc; exit $$status
 
 compile: | $(SANDBOX)

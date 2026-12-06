@@ -145,6 +145,43 @@
                                 :spec-test-check/ret)
                      :pass?)))
 
+;;;; checking
+
+(ert-deftest spec-test-checking-fails-the-ert-test ()
+  (should (equal '(spec-fn-tests--half)
+                 (mapcar (lambda (r) (plist-get r :sym))
+                         (stest/checking 'spec-fn-tests--half (spec-fn-tests--opts 20)))))
+  (should (equal '(:checking spec-fn-tests--bad :smallest (11) :seed 1
+                             :problems ("\"big\" - failed: integerp at: [:ret]"))
+                 (cadr (should-error (stest/checking 'spec-fn-tests--bad (spec-fn-tests--opts 100))
+                                     :type 'ert-test-failed))))
+  (should (equal '(:checking spec-fn-tests--boom :smallest (6) :seed 1 :result (error "Boom 6"))
+                 (cadr (should-error (stest/checking 'spec-fn-tests--boom (spec-fn-tests--opts 100))
+                                     :type 'ert-test-failed))))
+  (should (equal '(:checking (spec-fn-tests--half identity) :no-fdef (identity))
+                 (cadr (should-error (stest/checking '(spec-fn-tests--half identity))
+                                     :type 'ert-test-failed)))))
+
+(ert-deftest spec-test-checking-outside-ert ()
+  (cl-letf (((symbol-function 'ert-running-test) #'ignore)
+            ((get 'buttercup-failed 'error-conditions) nil))
+    (should (equal '(spec-test-check-failed
+                     (:checking spec-fn-tests--bad :smallest (11) :seed 1
+                                :problems ("\"big\" - failed: integerp at: [:ret]")))
+                   (should-error (stest/checking 'spec-fn-tests--bad (spec-fn-tests--opts 100))
+                                 :type 'spec-test-check-failed))))
+  ;; As buttercup defines it: the data is the message string, which
+  ;; `should-error' rejects on Emacs 31 and later.
+  (cl-letf (((symbol-function 'ert-running-test) #'ignore)
+            ((get 'buttercup-failed 'error-conditions) '(buttercup-failed error)))
+    (should (string-match-p
+             "\\`spec-fn-tests--bad failed its spec after [0-9]+ tests, seed 1
+smallest arguments: (11)
+\"big\" - failed: integerp at: \\[:ret\\]\\'"
+             (condition-case err
+                 (progn (stest/checking 'spec-fn-tests--bad (spec-fn-tests--opts 100)) nil)
+               (buttercup-failed (cdr err)))))))
+
 ;;;; instrument
 
 (ert-deftest spec-test-instrument ()
