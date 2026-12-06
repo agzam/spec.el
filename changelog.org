@@ -9,6 +9,7 @@ Changes to the project, following Keep a Changelog conventions.
 - =spec-test-checking= runs =spec-test-check= inside an ERT test or a buttercup spec and fails the test with the smallest arguments, the problems and the seed; a function without an fdef fails it too
 - a failed =(should (spec-valid? SPEC X))= shows the explanation, through the =ert-explainer= of =spec-valid?=
 - the buttercup matcher =:to-conform-to=: =(expect X :to-conform-to SPEC)= fails with the explanation
+- =skills/spec-el/SKILL.md=, an Agent Skill: when to write a spec or an fdef, how to install both packages in a sandboxed batch Emacs, and how to use specs in ERT and buttercup
 
 ** Changed
 - =make test= runs buttercup specs after the ERT suite; =make deps= installs buttercup

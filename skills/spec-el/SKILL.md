@@ -23,6 +23,17 @@ Install both packages for tests only, in the Makefile or the CI step:
 (package-vc-install "https://github.com/agzam/spec.el")
 ```
 
+`package-vc-install` records the clone in `projects.eld` in `user-emacs-directory`. In a batch Emacs started with `--init-directory DIR`, create DIR first. Otherwise the install fails after the clone, and `package-initialize` ignores the half-installed package:
+
+```make
+$(SANDBOX):
+	mkdir -p $(SANDBOX)
+
+$(ELPA_DIR): | $(SANDBOX)
+	$(EMACS_BATCH) --eval "(package-vc-install \"https://github.com/agzam/test-check.el\")" \
+	--eval "(package-vc-install \"https://github.com/agzam/spec.el\")"
+```
+
 In the test file:
 
 ```elisp
