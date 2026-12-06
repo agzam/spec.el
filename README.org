@@ -376,6 +376,12 @@ spec differs from spec2 on purpose here:
 - a closed schema written as a plist allows its own unqualified keys; spec2 allows none
 - =(s/* (s/? x))= and =(s/* (s/* x))= match; spec2 overflows the stack on them
 
+* With LLM agents
+
+[[file:skills/spec-el/SKILL.md][skills/spec-el]] is an [[https://agentskills.io][Agent Skill]] for coding agents that write specs. It says when to spec data or a function, how to use specs in ERT and buttercup, how to read a failure, and where Elisp differs from Clojure. It works with test-check's skill, [[https://github.com/agzam/test-check.el/tree/main/skills/test-check-el][skills/test-check-el]]. Copy or link both directories into the agent's skills directory, such as =~/.claude/skills/=, =~/.agents/skills/= or =~/.config/eca/skills/=.
+
+=AGENTS.md= holds the notes for agents that work on spec itself.
+
 * Development
 
 #+begin_src sh
