@@ -147,20 +147,34 @@
 
 ;;;; checking
 
+(defmacro spec-fn-tests--condition (&rest body)
+  "Return the condition that BODY signals, or nil.
+Call it outside `should': on Emacs 29, an ERT signal raised while a
+`should' evaluates its arguments fails the test at once."
+  `(condition-case err
+       (progn ,@body nil)
+     (error err)))
+
 (ert-deftest spec-test-checking-fails-the-ert-test ()
   (should (equal '(spec-fn-tests--half)
                  (mapcar (lambda (r) (plist-get r :sym))
                          (stest/checking 'spec-fn-tests--half (spec-fn-tests--opts 20)))))
-  (should (equal '(:checking spec-fn-tests--bad :smallest (11) :seed 1
-                             :problems ("\"big\" - failed: integerp at: [:ret]"))
-                 (cadr (should-error (stest/checking 'spec-fn-tests--bad (spec-fn-tests--opts 100))
-                                     :type 'ert-test-failed))))
-  (should (equal '(:checking spec-fn-tests--boom :smallest (6) :seed 1 :result (error "Boom 6"))
-                 (cadr (should-error (stest/checking 'spec-fn-tests--boom (spec-fn-tests--opts 100))
-                                     :type 'ert-test-failed))))
-  (should (equal '(:checking (spec-fn-tests--half identity) :no-fdef (identity))
-                 (cadr (should-error (stest/checking '(spec-fn-tests--half identity))
-                                     :type 'ert-test-failed)))))
+  (let ((bad (spec-fn-tests--condition
+              (stest/checking 'spec-fn-tests--bad (spec-fn-tests--opts 100))))
+        (boom (spec-fn-tests--condition
+               (stest/checking 'spec-fn-tests--boom (spec-fn-tests--opts 100))))
+        (missing (spec-fn-tests--condition
+                  (stest/checking '(spec-fn-tests--half identity)))))
+    (should (equal '(ert-test-failed
+                     (:checking spec-fn-tests--bad :smallest (11) :seed 1
+                                :problems ("\"big\" - failed: integerp at: [:ret]")))
+                   bad))
+    (should (equal '(ert-test-failed
+                     (:checking spec-fn-tests--boom :smallest (6) :seed 1 :result (error "Boom 6")))
+                   boom))
+    (should (equal '(ert-test-failed
+                     (:checking (spec-fn-tests--half identity) :no-fdef (identity)))
+                   missing))))
 
 (ert-deftest spec-test-checking-outside-ert ()
   (cl-letf (((symbol-function 'ert-running-test) #'ignore)

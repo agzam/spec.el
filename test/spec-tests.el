@@ -301,10 +301,13 @@
 (s/def :spec-tests/closed (s/schema (:y integerp)))
 
 (ert-deftest spec-valid-explains-a-failed-should ()
-  (should (equal '("1001 - failed: cl-evenp spec: :spec-tests/big-even")
-                 (plist-get (cdr (cadr (should-error (should (s/valid? :spec-tests/big-even 1001))
-                                                     :type 'ert-test-failed)))
-                            :explanation)))
+  ;; Caught before any `should': on Emacs 29, a failed `should' inside the
+  ;; arguments of another `should' fails the test at once.
+  (let ((failure (condition-case err
+                     (progn (should (s/valid? :spec-tests/big-even 1001)) nil)
+                   (ert-test-failed err))))
+    (should (equal '("1001 - failed: cl-evenp spec: :spec-tests/big-even")
+                   (plist-get (cdr (cadr failure)) :explanation))))
   (should (equal '("(:x 1) - failed: (cl-subsetp (map-keys %) '(:y)) spec: :spec-tests/closed")
                  (spec--explain-lines :spec-tests/closed '(:x 1) '(:closed (:spec-tests/closed)))))
   (should-not (spec--explain-lines :spec-tests/big-even 1002)))
