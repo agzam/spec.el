@@ -18,6 +18,7 @@
 (require 'cl-lib)
 (require 'map)
 (require 'seq)
+(require 'subr-x)
 (require 'spec-core)
 
 (declare-function test-check-gen-bind "test-check-gen")
@@ -38,33 +39,74 @@
       (intern (concat ":" (substring (symbol-name k) (1+ slash))))
     k))
 
+(defun spec--loose-p (x)
+  "Return non-nil if the map X matches unqualified keys by name.
+Alists and hash tables do: JSON parsers give them symbol and string keys."
+  (or (hash-table-p x) (spec--alist-p x)))
+
+(defun spec--key-variants (k loose)
+  "Return the map keys that the keyword K matches, K first.
+With LOOSE, an unqualified K also matches its name as a symbol and a string."
+  (if (and loose (not (spec--qualified-p k)))
+      (let ((name (substring (symbol-name k) 1)))
+        (list k (intern name) name))
+    (list k)))
+
+(defun spec--map-key (x k)
+  "Return a list whose car is the key of the map X that the keyword K matches.
+Return nil when X has no such key."
+  (thread-last (spec--loose-p x)
+               (spec--key-variants k)
+               (seq-drop-while (lambda (key) (not (map-contains-key x key))))))
+
+(defun spec--key-keyword (k loose)
+  "Return the keyword that the map key K stands for.
+With LOOSE, a symbol or a string without a slash stands for the unqualified
+keyword of its name, as in `spec--key-variants'; any other K stands for itself."
+  (let ((name (cond ((stringp k) k)
+                    ((and (symbolp k) (not (keywordp k))) (symbol-name k)))))
+    (if (and loose name (not (string-search "/" name)))
+        (intern (concat ":" name))
+      k)))
+
+(defun spec--key-keywords (x)
+  "Return the keywords that the keys of the map X stand for."
+  (let ((loose (spec--loose-p x)))
+    (mapcar (lambda (k) (spec--key-keyword k loose)) (map-keys x))))
+
 (defun spec--map-values-conform (value-spec x settings)
   "Return the map X with its values conformed, or :spec/invalid.
-VALUE-SPEC returns the spec for a key, or nil to keep its value."
-  (let ((pairs (mapcar (lambda (p)
-                         (if-let* ((spec (funcall value-spec (car p))))
-                             (let ((v (spec--conform* spec (cdr p) settings)))
-                               (if (eq v :spec/invalid) :spec/invalid (cons (car p) v)))
-                           p))
-                       (map-pairs x))))
+VALUE-SPEC returns the spec for a key keyword, or nil to keep its value."
+  (let* ((loose (spec--loose-p x))
+         (pairs (mapcar (pcase-lambda (`(,key . ,v))
+                          (if-let* ((spec (funcall value-spec (spec--key-keyword key loose))))
+                              (let ((c (spec--conform* spec v settings)))
+                                (if (eq c :spec/invalid) :spec/invalid (cons key c)))
+                            (cons key v)))
+                        (map-pairs x))))
     (if (memq :spec/invalid pairs) :spec/invalid (spec--map-rebuild x pairs))))
 
 (defun spec--map-values-explain (value-spec x settings path via in)
   "Return the problems of the values of the map X, in the order of X.
-VALUE-SPEC is as in `spec--map-values-conform'; PATH, VIA and IN locate X."
-  (seq-mapcat (lambda (p)
-                (when-let* ((spec (funcall value-spec (car p))))
-                  (spec--explain* spec (cdr p) settings (spec--conj path (car p)) via
-                                  (spec--conj in (car p)))))
-              (map-pairs x)))
+VALUE-SPEC is as in `spec--map-values-conform'; PATH, VIA and IN locate X.
+PATH grows by the key keyword, IN by the key as X holds it."
+  (let ((loose (spec--loose-p x)))
+    (seq-mapcat (lambda (p)
+                  (let ((k (spec--key-keyword (car p) loose)))
+                    (when-let* ((spec (funcall value-spec k)))
+                      (spec--explain* spec (cdr p) settings (spec--conj path k) via
+                                      (spec--conj in (car p))))))
+                (map-pairs x))))
 
 (defun spec--map-values-unform (value-spec y)
   "Return the map Y with its values unformed; VALUE-SPEC as above."
-  (spec--map-rebuild y (mapcar (lambda (p)
-                                 (if-let* ((spec (funcall value-spec (car p))))
-                                     (cons (car p) (spec--unform* spec (cdr p)))
-                                   p))
-                               (map-pairs y))))
+  (let ((loose (spec--loose-p y)))
+    (spec--map-rebuild y (mapcar (pcase-lambda (`(,key . ,v))
+                                   (cons key (if-let* ((spec (funcall value-spec
+                                                                      (spec--key-keyword key loose))))
+                                                 (spec--unform* spec v)
+                                               v)))
+                                 (map-pairs y)))))
 
 (defun spec--plist-gen (required optional)
   "Return a generator of plists with all keys of REQUIRED and some of OPTIONAL.
@@ -96,7 +138,7 @@ VIA are as in `spec--gensub'."
 (defun spec--req-ok (entry x un)
   "Return non-nil if the map X meets ENTRY of :req; UN means unqualified keys."
   (pcase entry
-    ((pred keywordp) (map-contains-key x (if un (spec--unqualify entry) entry)))
+    ((pred keywordp) (spec--map-key x (if un (spec--unqualify entry) entry)))
     (`(or . ,entries) (seq-some (lambda (e) (spec--req-ok e x un)) entries))
     (`(and . ,entries) (seq-every-p (lambda (e) (spec--req-ok e x un)) entries))
     (_ (error "Not a key, or, and group: %S" entry))))
@@ -185,8 +227,8 @@ VIA are as in `spec--gensub'."
 (defmacro spec-keys (&rest args)
   "Return a spec of maps that have the keys ARGS requires.
 ARGS: :req and :opt, vectors of qualified keywords, :req taking (or ...)
-and (and ...) groups; :req-un and :opt-un, whose map keys drop the
-namespace; :gen, a function that returns a generator."
+and (and ...) groups; :req-un and :opt-un, whose keys drop the namespace and
+match :k, k or \"k\" in alists and hash tables; :gen, which returns a generator."
   (unless (cl-evenp (length args)) (error "Odd number of arguments to spec-keys: %S" args))
   `(spec--keys ',(map-into (map-filter (lambda (k _) (not (eq k :gen))) args) 'plist)
                ,(plist-get args :gen)))
@@ -208,7 +250,7 @@ namespace; :gen, a function that returns a generator."
   (let* ((value-spec (spec--schema-value-spec info))
          (allowed (spec--schema-allowed info))
          (closed-form `(lambda (%) (cl-subsetp (map-keys %) ',allowed)))
-         (extra-p (lambda (x) (and closed (not (cl-subsetp (map-keys x) allowed))))))
+         (extra-p (lambda (x) (and closed (seq-difference (spec--key-keywords x) allowed)))))
     (spec--make
      :form form
      :conform (lambda (x settings)
@@ -255,8 +297,8 @@ UNQUALIFIED is a list of (KEY . SPEC)."
 (defmacro spec-schema (&rest coll)
   "Return a schema: a spec of maps whose keys are all optional.
 COLL is a vector of qualified keywords and plists of unqualified keys and
-spec forms, or one such plist.  Values of registered qualified keys are
-checked too; the :closed setting of `spec-valid?' rejects other keys."
+spec forms, or one such plist; unqualified keys match as in `spec-keys'.
+Registered qualified keys are checked too; the :closed setting rejects others."
   (pcase coll
     (`(,literal) (spec--schema-expand literal))
     (_ (error "Expected (spec-schema [KEY ... (KEY SPEC ...)]): %S" coll))))
@@ -295,13 +337,14 @@ SELECTION holds *, keywords and plists of keys and subselections."
         (list (spec--problem path 'spec-map? x via in))
       (append
        (mapcar (lambda (k) (spec--problem path `(lambda (m) (map-contains-key m ,k)) x via in))
-               (seq-remove (lambda (k) (map-contains-key x k))
+               (seq-remove (lambda (k) (spec--map-key x k))
                            (spec--select-required info wildcard keys)))
        (seq-mapcat (lambda (sub)
-                     (when (map-contains-key x (car sub))
+                     (when-let* ((found (spec--map-key x (car sub))))
                        (spec--select-problems (spec--select-key-schema info (car sub)) (cdr sub)
-                                              (map-elt x (car sub)) settings
-                                              (spec--conj path (car sub)) via (spec--conj in (car sub)))))
+                                              (map-elt x (car found)) settings
+                                              (spec--conj path (car sub)) via
+                                              (spec--conj in (car found)))))
                    nested)
        (spec--map-values-explain (spec--schema-value-spec info) x settings path via in)))))
 

@@ -202,6 +202,66 @@
   (should-not (s/valid? (s/select [:kt/none] [:kt/none]) nil))
   (should-error (s/valid? (s/select :kt/i [:kt/i]) '(:kt/i 1))))
 
+;;;; Unqualified keys in alists and hash tables
+
+(s/def :kt/json (s/schema (:i integerp :addr (s/schema (:s stringp)))))
+
+(defun spec-keys-tests--table (alist)
+  "Return ALIST as a hash table with an `equal' test, as JSON parsers make them."
+  (map-into alist '(hash-table :test equal)))
+
+(ert-deftest spec-keys-unqualified-match-json-keys ()
+  (dolist (m (list '((:i . 1)) '((i . 1)) '(("i" . 1))
+                   (spec-keys-tests--table '((i . 1))) (spec-keys-tests--table '(("i" . 1)))
+                   (json-parse-string "{\"i\": 1}") (json-parse-string "{\"i\": 1}" :object-type 'alist)))
+    (should (s/valid? (s/keys :req-un [:kt/i]) m))
+    (should (s/valid? (s/keys :req-un [(or :kt/s (and :kt/k :kt/s) :kt/i)]) m))
+    (should (s/valid? :kt/json m '(:closed (:kt/json))))
+    (should (s/valid? (s/select :kt/json [:i]) m))
+    (should-not (s/valid? (s/keys :req-un [:kt/s]) m)))
+  (dolist (m (list '((i . "x")) (spec-keys-tests--table '(("i" . "x")))
+                   (json-parse-string "{\"i\": \"x\"}" :object-type 'plist)))
+    (should-not (s/valid? (s/keys :req-un [:kt/i]) m))
+    (should-not (s/valid? (s/keys :opt-un [:kt/i]) m))
+    (should-not (s/valid? :kt/json m))))
+
+(ert-deftest spec-keys-plists-and-qualified-keys-match-exactly ()
+  (should-not (s/valid? (s/keys :req-un [:kt/i]) '(i 1)))
+  (should (s/valid? (s/schema (:i integerp)) '(i "x")))
+  (should-not (s/valid? (s/keys :req [:kt/i]) '((kt/i . 1))))
+  (should-not (s/valid? (s/keys :req [:kt/i]) (spec-keys-tests--table '(("kt/i" . 1)))))
+  (should (s/valid? :kt/user (spec-keys-tests--table '(("kt/i" . "x")))))
+  (should-not (s/valid? :kt/user (spec-keys-tests--table '(("kt/i" . 1))) '(:closed (:kt/user))))
+  (should-not (s/valid? (s/select :kt/user [:kt/i]) '((kt/i . 1)))))
+
+(ert-deftest spec-keys-json-keys-explain ()
+  ;; :path holds the spec's keyword, :in the key as the map holds it.
+  (should (equal '((:path [:i] :pred integerp :val "x" :via [:kt/i] :in ["i"]))
+                 (spec-keys-tests--problems (s/keys :req-un [:kt/i]) (spec-keys-tests--table '(("i" . "x"))))))
+  (should (equal '((:path [:i] :pred integerp :val "x" :via [:kt/i] :in [i]))
+                 (spec-keys-tests--problems (s/keys :opt-un [:kt/i]) '((i . "x")))))
+  (should (equal '((:path [] :pred (lambda (%) (map-contains-key % :i)) :val (("s" . 1)) :via [] :in []))
+                 (spec-keys-tests--problems (s/keys :req-un [:kt/i]) '(("s" . 1)))))
+  (should (equal "\"x\" - failed: integerp in: [\"i\"] at: [:i] spec: :kt/i\n"
+                 (s/explain-str (s/keys :req-un [:kt/i]) (spec-keys-tests--table '(("i" . "x"))))))
+  (should (equal '((:path [:addr :s] :pred stringp :val 5 :via [:kt/json] :in [addr s]))
+                 (spec-keys-tests--problems :kt/json '((addr . ((s . 5)))))))
+  (should (equal '((:path [] :pred (lambda (%) (cl-subsetp (map-keys %) '(:i :addr))) :val (("i" . 1) ("zz" . 2))
+                          :via [:kt/json] :in []))
+                 (spec-keys-tests--problems :kt/json '(("i" . 1) ("zz" . 2)) '(:closed (:kt/json)))))
+  (should (equal '((:path [:addr] :pred (lambda (m) (map-contains-key m :s)) :val (("x" . 1)) :via []
+                          :in ["addr"]))
+                 (spec-keys-tests--problems (s/select :kt/json [:i (:addr [:s])])
+                                            '(("i" . 1) ("addr" . (("x" . 1))))))))
+
+(ert-deftest spec-keys-json-keys-conform ()
+  (should (equal '((io . [:i 1])) (s/conform (s/keys :req-un [:kt/io]) '((io . 1)))))
+  (should (equal '((io . 1)) (s/unform (s/keys :req-un [:kt/io]) '((io . [:i 1])))))
+  (let ((table (s/conform (s/schema (:io :kt/io)) (spec-keys-tests--table '(("io" . 1))))))
+    (should (equal '("io") (hash-table-keys table)))
+    (should (equal [:i 1] (gethash "io" table)))
+    (should (equal 1 (gethash "io" (s/unform (s/schema (:io :kt/io)) table))))))
+
 (provide 'spec-keys-tests)
 
 ;; Local Variables:

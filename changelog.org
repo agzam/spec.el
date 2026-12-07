@@ -12,6 +12,7 @@ Changes to the project, following Keep a Changelog conventions.
 - =skills/spec-el/SKILL.md=, an Agent Skill: when to write a spec or an fdef, how to install both packages in a sandboxed batch Emacs, and how to use specs in ERT and buttercup
 
 ** Changed
+- an unqualified key, from =:req-un=, =:opt-un= or a schema written as a plist, matches =:k=, =k= and ="k"= in alists and hash tables, the keys JSON parsers give; plists still need =:k=, and the =:in= of a problem holds the key as the map holds it
 - =make test= runs buttercup specs after the ERT suite; =make deps= installs buttercup
 
 * [0.1.0] - 2026-12-04
