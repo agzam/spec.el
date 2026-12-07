@@ -277,7 +277,7 @@ Take specs for issues from the GitHub API, and a function that renders one:
 (s/fdef my-issue-line :args (s/cat :issue :gh/issue) :ret stringp)
 #+end_src
 
-spec looks up unqualified keys as keywords, so the JSON is parsed into plists:
+An unqualified key matches JSON parsed into plists, alists or hash tables. Here the JSON is parsed into plists:
 
 #+begin_src emacs-lisp
 (s/explain-str :gh/issue
@@ -375,6 +375,7 @@ spec differs from spec2 on purpose here:
 - a named element of a regex op appears once in =:via=; spec2 lists it twice
 - a closed schema written as a plist allows its own unqualified keys; spec2 allows none
 - =(s/* (s/? x))= and =(s/* (s/* x))= match; spec2 overflows the stack on them
+- an unqualified key, from =:req-un=, =:opt-un= or a schema written as a plist, matches =:k=, =k= and ="k"= in alists and hash tables, the keys JSON parsers give; spec2 matches =:k= alone
 
 * With LLM agents
 
