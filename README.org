@@ -29,7 +29,7 @@ One spec does several jobs. It validates data and says which part is wrong, conf
 
 For code an LLM agent writes, an fdef is a short contract to write before the code. =stest/check= then calls the code with inputs the agent did not choose, and =stest/instrument= catches wrong calls while the agent's tests run.
 
-[[https://github.com/agzam/el-mutante.el][el-mutante.el]] then measures what those checks catch: it plants small bugs in the code and reports the ones no test catches.
+[[https://github.com/agzam/mutante.el][mutante.el]] then measures what those checks catch: it plants small bugs in the code and reports the ones no test catches.
 
 spec copies spec2 for the reasons [[https://github.com/agzam/test-check.el][test-check]] copies test.check: Clojure developers know it, its documentation applies, and LLMs have seen plenty of code that uses it.
 
